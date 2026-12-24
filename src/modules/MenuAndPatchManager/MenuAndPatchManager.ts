@@ -6,6 +6,24 @@ import { CURRENT_VERSION, LATEST_PATCH, PATCH_NOTES } from './patchNotes';
 
 type ModalKind = 'changelog' | 'settings';
 type ModalSource = 'menu' | 'pause';
+type VersionStatus = 'idle' | 'checking' | 'current' | 'outdated' | 'error';
+
+interface RemoteVersion {
+  version: string;
+  codename: string | null;
+}
+
+/** Compare deux numéros « majeure.mineure.patch » : résultat > 0 si a est plus récente que b. */
+function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
 
 const ICON_PLAY = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.6v14.8a.8.8 0 0 0 1.2.7l12-7.4a.8.8 0 0 0 0-1.4l-12-7.4A.8.8 0 0 0 7 4.6z"/></svg>`;
 const ICON_PATCH = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20.5H5A1.5 1.5 0 0 1 3.5 19V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M7.5 9h9M7.5 12.5h9M7.5 16h5.5"/><path d="M8 2.5v4M16 2.5v4"/></svg>`;
@@ -24,11 +42,12 @@ export class MenuAndPatchManager {
   private readonly modalChangelog: HTMLElement;
   private readonly modalSettings: HTMLElement;
   private readonly versionBadge: HTMLButtonElement;
-  private readonly versionCheck: HTMLElement;
+  private readonly versionCheck: HTMLButtonElement;
   private readonly vcLabel: HTMLElement;
   private readonly vcValue: HTMLElement;
   private readonly changelogState: HTMLElement;
   private readonly recheckBtn: HTMLButtonElement;
+  private readonly updateBtn: HTMLButtonElement;
   private readonly qualityButtons: HTMLButtonElement[];
   private readonly bloodRange: HTMLInputElement;
   private readonly volumeRange: HTMLInputElement;
@@ -39,6 +58,9 @@ export class MenuAndPatchManager {
   private activeModal: ModalKind | null = null;
   private modalSource: ModalSource = 'menu';
   private lastFocused: HTMLElement | null = null;
+  private versionStatus: VersionStatus = 'idle';
+  private remoteVersion: RemoteVersion | null = null;
+  private checkSeq = 0;
   private readonly timers: number[] = [];
   private readonly offs: (() => void)[] = [];
 
@@ -58,11 +80,12 @@ export class MenuAndPatchManager {
     this.modalChangelog = q('#mn-modal-changelog');
     this.modalSettings = q('#mn-modal-settings');
     this.versionBadge = q<HTMLButtonElement>('#mn-badge');
-    this.versionCheck = q('#mn-version-check');
+    this.versionCheck = q<HTMLButtonElement>('#mn-version-check');
     this.vcLabel = q('#mn-vc-label');
     this.vcValue = q('#mn-vc-value');
     this.changelogState = q('#mn-changelog-state');
     this.recheckBtn = q<HTMLButtonElement>('#mn-recheck');
+    this.updateBtn = q<HTMLButtonElement>('#mn-update');
     this.bloodRange = q<HTMLInputElement>('#mn-blood-range');
     this.volumeRange = q<HTMLInputElement>('#mn-volume-range');
     this.bloodOut = q<HTMLOutputElement>('#mn-blood-out');
@@ -125,6 +148,9 @@ export class MenuAndPatchManager {
 
     // Vérification de version dans le changelog
     this.recheckBtn.addEventListener('click', () => this.recheckFromModal());
+    this.updateBtn.addEventListener('click', () => this.applyUpdate());
+    this.versionCheck.addEventListener('click', () => this.onVersionCheckClick());
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     // Clavier
     window.addEventListener('keydown', this.onKeyDown);
@@ -138,8 +164,9 @@ export class MenuAndPatchManager {
     );
 
     this.syncSettingsUI();
-    // Vérification de version visuelle au lancement
-    this.timers.push(window.setTimeout(() => this.runTitleVersionCheck(), 650));
+    this.renderVersionUI();
+    // Vérification de version au lancement : lit version.json sur le serveur
+    this.timers.push(window.setTimeout(() => void this.checkVersion(), 650));
   }
 
   // ────────────────────────────────────────────────────────────────────────
@@ -229,13 +256,13 @@ export class MenuAndPatchManager {
         </main>
 
         <footer class="title-foot">
-          <div class="version-check" id="mn-version-check">
+          <button type="button" class="version-check" id="mn-version-check" aria-live="polite">
             <span class="vc-icon" aria-hidden="true"></span>
-            <div class="vc-body">
-              <div class="vc-line"><span id="mn-vc-label">VÉRIFICATION DES MISES À JOUR…</span><b id="mn-vc-value">${version}</b></div>
-              <div class="vc-bar"><i></i></div>
-            </div>
-          </div>
+            <span class="vc-body">
+              <span class="vc-line"><span id="mn-vc-label">VÉRIFICATION DES MISES À JOUR…</span><b id="mn-vc-value">${version}</b></span>
+              <span class="vc-bar"><i></i></span>
+            </span>
+          </button>
           <div class="title-meta"><span>CONTRÔLES TACTILES</span><i></i><span>60 IPS</span><i></i><span>CONTENU INTENSE</span></div>
         </footer>
       </section>
@@ -305,9 +332,12 @@ export class MenuAndPatchManager {
 
           <footer class="modal-foot changelog-foot">
             <span class="foot-note">Notes stockées dans <code>patchNotes.ts</code> — ajoutez vos propres mises à jour dans ce fichier.</span>
-            <button type="button" class="btn btn-ghost btn-small" id="mn-recheck">
-              <span class="recheck-ico" aria-hidden="true"></span><span class="recheck-txt">VÉRIFIER À NOUVEAU</span>
-            </button>
+            <div class="changelog-foot-actions">
+              <button type="button" class="btn btn-ghost btn-small" id="mn-recheck">
+                <span class="recheck-ico" aria-hidden="true"></span><span class="recheck-txt">VÉRIFIER À NOUVEAU</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-small is-hidden" id="mn-update">METTRE À JOUR</button>
+            </div>
           </footer>
         </div>
       </div>
@@ -388,10 +418,15 @@ export class MenuAndPatchManager {
   // ────────────────────────────────────────────────────────────────────────
 
   private onAppState(state: AppState): void {
+    const previous = this.state;
     this.state = state;
     document.body.dataset.appState = state;
     this.titleLayer.classList.toggle('is-hidden', state !== 'menu');
     this.pauseLayer.classList.toggle('is-hidden', state !== 'paused');
+    if (state === 'menu' && previous !== 'menu' && this.versionStatus !== 'checking') {
+      // Retour à l'écran titre : on revérifie la version en ligne
+      void this.checkVersion();
+    }
     if (state !== 'paused' && this.activeModal && this.modalSource === 'pause') {
       // La pause a été quittée (reset/reprendre) : on ferme la modale ouverte
       this.closeModal(true);
@@ -411,7 +446,10 @@ export class MenuAndPatchManager {
     modal.classList.remove('is-hidden');
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-open');
-    if (kind === 'changelog') this.resetChangelogCheck();
+    if (kind === 'changelog') {
+      this.renderVersionUI();
+      if (this.versionStatus !== 'checking') void this.checkVersion();
+    }
     const focusTarget = modal.querySelector<HTMLElement>('.modal-close');
     window.setTimeout(() => focusTarget?.focus({ preventScroll: true }), 40);
   }
@@ -445,48 +483,143 @@ export class MenuAndPatchManager {
   //  VÉRIFICATION DE VERSION / CHANGELOG
   // ────────────────────────────────────────────────────────────────────────
 
-  private resetChangelogCheck(): void {
-    this.changelogState.classList.remove('is-checking');
-    this.changelogState.innerHTML = '<i></i><span>À JOUR</span>';
-    this.recheckBtn.disabled = false;
-    this.recheckBtn.classList.remove('is-checking');
-    const txt = this.recheckBtn.querySelector('.recheck-txt');
-    if (txt) txt.textContent = 'VÉRIFIER À NOUVEAU';
+  /** Interroge version.json sur le serveur et compare avec la version chargée. */
+  private async checkVersion(): Promise<void> {
+    const seq = ++this.checkSeq;
+    this.versionStatus = 'checking';
+    this.renderVersionUI();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 7000);
+    try {
+      const url = new URL('version.json', document.baseURI);
+      url.searchParams.set('t', String(Date.now()));
+      const res = await fetch(url.toString(), {
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: unknown = await res.json();
+      const raw = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+      const remote = typeof raw.version === 'string' ? raw.version.trim().replace(/^v/i, '') : '';
+      if (!/^\d+(\.\d+)*$/.test(remote)) throw new Error('version.json invalide');
+      if (seq !== this.checkSeq) return;
+      this.remoteVersion = {
+        version: remote,
+        codename: typeof raw.codename === 'string' ? raw.codename : null,
+      };
+      this.versionStatus = compareVersions(remote, CURRENT_VERSION) > 0 ? 'outdated' : 'current';
+    } catch {
+      if (seq !== this.checkSeq) return;
+      this.remoteVersion = null;
+      this.versionStatus = 'error';
+    } finally {
+      window.clearTimeout(timeout);
+    }
+    if (seq === this.checkSeq) this.renderVersionUI();
   }
 
-  private runTitleVersionCheck(): void {
-    this.versionCheck.classList.remove('is-ok');
-    this.vcLabel.textContent = 'VÉRIFICATION DES MISES À JOUR…';
-    this.vcValue.textContent = 'CONNEXION…';
-    // Force le retour à zéro de la barre avant de relancer l'animation
-    void this.versionCheck.offsetWidth;
-    this.versionCheck.classList.add('is-checking');
-    this.timers.push(
-      window.setTimeout(() => {
-        this.versionCheck.classList.remove('is-checking');
-        this.versionCheck.classList.add('is-ok');
-        this.vcLabel.textContent = `SYSTÈME À JOUR — v${CURRENT_VERSION} (${LATEST_PATCH.codename})`;
-        this.vcValue.textContent = `v${CURRENT_VERSION}`;
-      }, 1750),
-    );
+  /** Applique l'état de vérification au pied de l'écran titre et à la modale changelog. */
+  private renderVersionUI(): void {
+    const s = this.versionStatus;
+    const checking = s === 'idle' || s === 'checking';
+    const outdated = s === 'outdated';
+    const remote = this.remoteVersion;
+
+    // Pied de l'écran titre
+    this.versionCheck.classList.toggle('is-checking', checking);
+    this.versionCheck.classList.toggle('is-ok', s === 'current');
+    this.versionCheck.classList.toggle('is-outdated', outdated);
+    this.versionCheck.classList.toggle('is-error', s === 'error');
+    this.versionCheck.classList.toggle('is-actionable', outdated || s === 'error');
+    this.versionCheck.setAttribute('aria-busy', String(checking));
+    if (outdated) {
+      this.vcLabel.textContent = `NOUVELLE VERSION v${remote?.version} DISPONIBLE`;
+      this.vcValue.textContent = 'METTRE À JOUR';
+      this.versionCheck.title = 'Touchez pour charger la nouvelle version';
+      this.versionCheck.setAttribute('aria-label', `Nouvelle version v${remote?.version} disponible, toucher pour mettre à jour`);
+    } else if (s === 'error') {
+      this.vcLabel.textContent = 'MISE À JOUR NON VÉRIFIABLE — HORS LIGNE ?';
+      this.vcValue.textContent = 'RÉESSAYER';
+      this.versionCheck.title = 'Touchez pour relancer la vérification';
+      this.versionCheck.setAttribute('aria-label', 'Vérification impossible, toucher pour réessayer');
+    } else if (s === 'current') {
+      this.vcLabel.textContent = `SYSTÈME À JOUR — v${CURRENT_VERSION} (${LATEST_PATCH.codename})`;
+      this.vcValue.textContent = `v${CURRENT_VERSION}`;
+      this.versionCheck.title = `Version en ligne vérifiée : v${remote?.version ?? CURRENT_VERSION}`;
+      this.versionCheck.setAttribute('aria-label', `Système à jour, version ${CURRENT_VERSION}`);
+    } else {
+      this.vcLabel.textContent = 'VÉRIFICATION DES MISES À JOUR…';
+      this.vcValue.textContent = 'CONNEXION…';
+      this.versionCheck.title = '';
+      this.versionCheck.setAttribute('aria-label', 'Vérification des mises à jour en cours');
+    }
+
+    // Modale changelog
+    this.changelogState.classList.toggle('is-checking', checking);
+    this.changelogState.classList.toggle('is-outdated', outdated);
+    this.changelogState.classList.toggle('is-error', s === 'error');
+    const stateTxt = checking
+      ? 'VÉRIFICATION EN COURS…'
+      : outdated
+        ? `NOUVELLE VERSION DISPONIBLE — v${remote?.version}`
+        : s === 'error'
+          ? 'VÉRIFICATION IMPOSSIBLE — HORS LIGNE ?'
+          : 'À JOUR';
+    this.changelogState.innerHTML = `<i></i><span>${stateTxt}</span>`;
+
+    this.recheckBtn.disabled = checking;
+    this.recheckBtn.classList.toggle('is-checking', checking);
+    const recheckTxt = this.recheckBtn.querySelector('.recheck-txt');
+    if (recheckTxt) recheckTxt.textContent = checking ? 'VÉRIFICATION…' : 'VÉRIFIER À NOUVEAU';
+
+    this.updateBtn.classList.toggle('is-hidden', !outdated);
+    this.updateBtn.textContent = outdated ? `METTRE À JOUR — v${remote?.version}` : 'METTRE À JOUR';
+
+    const summary = this.modalChangelog.querySelector<HTMLElement>('.cvc-summary');
+    if (summary) {
+      summary.textContent = '';
+      const strong = document.createElement('b');
+      if (outdated && remote) {
+        strong.textContent = `v${remote.version}${remote.codename ? ` — ${remote.codename}` : ''}`;
+        summary.append('Version en ligne : ', strong, ' — touchez « Mettre à jour » pour la charger.');
+      } else {
+        strong.textContent = LATEST_PATCH.codename;
+        summary.append('Dernière mise à jour : ', strong, ` — ${LATEST_PATCH.date}`);
+      }
+    }
+  }
+
+  private onVersionCheckClick(): void {
+    if (this.versionStatus === 'outdated') {
+      this.applyUpdate();
+    } else if (this.versionStatus === 'error') {
+      this.bus.emit('audio:ui', { kind: 'toggle' });
+      void this.checkVersion();
+    }
   }
 
   private recheckFromModal(): void {
     if (this.recheckBtn.disabled) return;
     this.bus.emit('audio:ui', { kind: 'toggle' });
-    this.recheckBtn.disabled = true;
-    this.recheckBtn.classList.add('is-checking');
-    const txt = this.recheckBtn.querySelector('.recheck-txt');
-    if (txt) txt.textContent = 'VÉRIFICATION…';
-    this.changelogState.classList.add('is-checking');
-    this.changelogState.innerHTML = '<i></i><span>VÉRIFICATION EN COURS…</span>';
-    this.timers.push(
-      window.setTimeout(() => {
-        this.resetChangelogCheck();
-        this.bus.emit('audio:ui', { kind: 'confirm' });
-      }, 1500),
-    );
+    void this.checkVersion();
   }
+
+  /** Recharge la page avec une URL différente pour éviter le cache de l'ancienne version. */
+  private applyUpdate(): void {
+    const remote = this.remoteVersion;
+    if (!remote) return;
+    this.bus.emit('audio:ui', { kind: 'confirm' });
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', remote.version);
+    window.location.replace(url.toString());
+  }
+
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState !== 'visible' || this.state !== 'menu') return;
+    if (this.versionStatus === 'checking') return;
+    void this.checkVersion();
+  };
 
   // ────────────────────────────────────────────────────────────────────────
   //  PARAMÈTRES
@@ -520,5 +653,6 @@ export class MenuAndPatchManager {
     for (const off of this.offs) off();
     this.offs.length = 0;
     window.removeEventListener('keydown', this.onKeyDown);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
   }
 }

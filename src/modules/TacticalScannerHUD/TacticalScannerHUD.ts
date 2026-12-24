@@ -9,6 +9,7 @@ import type {
 } from '../../core/contracts';
 import type { CameraRig } from '../../core/CameraRig';
 import { drawEcg, drawSchematic } from './schematicRenderer';
+import { CURRENT_VERSION } from '../MenuAndPatchManager/patchNotes';
 
 /** Port public du moteur ragdoll utilisé par le scanner (pas de dépendance interne). */
 export interface ScannerRagdollPort {
@@ -325,7 +326,7 @@ export class TacticalScannerHUD {
 
           <div class="telemetry-foot">
             <span>X-RAY · SQUELETTE COMPLET · BAS DU CORPS</span>
-            <span>v1.2.0</span>
+            <span>v${CURRENT_VERSION}</span>
           </div>
         </aside>
 

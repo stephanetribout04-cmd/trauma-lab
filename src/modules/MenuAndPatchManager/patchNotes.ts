@@ -8,6 +8,10 @@
  *   3. Mettez à jour CURRENT_VERSION avec le même numéro (sans le « v »).
  *  Le menu, le badge « Nouveau », la vérification de version et la fenêtre
  *  Changelog (menu + pause) se mettent à jour automatiquement.
+ *
+ *  CURRENT_VERSION est aussi publié dans version.json au moment du build :
+ *  une page déjà ouverte compare ce fichier à sa propre version et prévient
+ *  dès qu'une version plus récente est en ligne.
  */
 export interface PatchNote {
   version: string;
@@ -17,14 +21,25 @@ export interface PatchNote {
   changes: string[];
 }
 
-export const CURRENT_VERSION = '1.2.0';
+export const CURRENT_VERSION = '1.3.0';
 
 export const PATCH_NOTES: PatchNote[] = [
+  {
+    version: '1.3.0',
+    date: '24 DÉC. 2026',
+    codename: 'RÉACTION VIVANTE',
+    current: true,
+    changes: [
+      'Le sujet ne s’effondre plus au premier coup : il reste debout, se tient la zone blessée et vacille à chaque impact.',
+      'Nouvelle jauge d’équilibre : il ne chute que lorsque les coups s’accumulent, qu’un os porteur casse ou qu’il perd trop de sang.',
+      'Une fois au sol, un sujet encore vivant se recroqueville sur sa blessure ; la mort le relâche complètement.',
+      'Vérification de version réelle : le jeu lit la version en ligne et propose « METTRE À JOUR » dès qu’une nouvelle version est publiée.',
+    ],
+  },
   {
     version: '1.2.0',
     date: '24 DÉC. 2026',
     codename: 'PROTOCOLE X-RAY',
-    current: true,
     changes: [
       'Ajout du Mini-Scanner Militaire X-Ray : bas du corps, squelette complet et artères, avec zoom libre sur chaque zone.',
       'Correction du bug de sang sur le sol : les flaques persistent, s’étendent et se nettoient correctement.',
