@@ -1,0 +1,76 @@
+name: Publier TRAUMA//LAB sur GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le depot
+        uses: actions/checkout@v4
+
+      - name: Recuperer le code source
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 8 --retry-delay 5 --retry-all-errors -A "TraumaLabDeploy/1.0" "https://ouysz-15-204-29-22.run.pinggy-free.link/trauma-source.zip" -o "$RUNNER_TEMP/trauma-source.zip"
+          ls -la "$RUNNER_TEMP/trauma-source.zip"
+          test "$(wc -c < "$RUNNER_TEMP/trauma-source.zip")" -gt 100000
+          unzip -q -o "$RUNNER_TEMP/trauma-source.zip" -d .
+          test -f package-lock.json
+          test -f src/main.ts
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Construire le site
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          test -f dist/index.html
+          grep -q 'assets/index-' dist/index.html
+
+      - name: Enregistrer le code source dans main
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Code source deja present."
+          else
+            git commit -m "Ajoute le code source TRAUMA//LAB v1.2.0"
+            git push origin HEAD:main
+          fi
+
+      - name: Configurer Pages
+        uses: actions/configure-pages@v5
+
+      - name: Envoyer le site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publier
+        id: deployment
+        uses: actions/deploy-pages@v4
