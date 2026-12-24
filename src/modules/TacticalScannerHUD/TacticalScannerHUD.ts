@@ -174,7 +174,7 @@ export class TacticalScannerHUD {
     );
     this.offs.push(
       this.bus.on('subject:released', () => {
-        this.showBanner('SUJET LIBÉRÉ', 'PHYSIQUE RAGDOLL ACTIVE — RESTRAINTS DÉVERROUILLÉS', 'warn', 1, 2.1, 'RESTRAINTS');
+        this.showBanner('SUJET LIBÉRÉ', 'RESTRAINTS DÉVERROUILLÉS — RÉACTION ACTIVE', 'warn', 1, 2.1, 'RESTRAINTS');
       }),
     );
     this.offs.push(

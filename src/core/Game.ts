@@ -297,6 +297,8 @@ export class Game {
       weapon: this.weapons.currentWeapon,
       scanner: this.hud.isActive,
       restrained: this.ragdoll.isRestrained,
+      stance: this.ragdoll.stanceState,
+      stagger: this.ragdoll.staggerLevel,
       xray: this.ragdoll.isXray,
       vitals: this.ragdoll.getVitals(),
       bones: this.ragdoll.getBones().filter((b) => b.state !== 'intact').length,

@@ -32,6 +32,13 @@ import {
   type JointDef,
 } from './anatomy';
 import { createBodyMaterials, createBodyVisuals, type BodyMaterials, type BodyVisual } from './HumanBodyVisual';
+import {
+  AliveController,
+  COLLAPSE_BONES,
+  clutchTargetsFor,
+  reactionSpecFor,
+  type ReactionSpec,
+} from './AliveController';
 
 type V3 = [number, number, number];
 
@@ -133,6 +140,16 @@ export class RagdollPhysicsEngine {
   // État simulation
   private restrained = true;
   private xray = false;
+
+  // État « vivant » : debout et réactif (cinématique), puis ragdoll au sol.
+  private stance: 'restrained' | 'alive' | 'down' = 'restrained';
+  private stagger = 0;
+  private hurtSpec: ReactionSpec | null = null;
+  private aliveDt = 1 / 60;
+  private clutchKey = '';
+  private readonly jointTargets = new Map<string, Quat>();
+  private readonly prevAlivePos = new Map<PartId, { x: number; y: number; z: number }>();
+  private readonly life: AliveController;
   private accumulator = 0;
   private simElapsed = 0;
   private visualTime = 0;
@@ -150,6 +167,14 @@ export class RagdollPhysicsEngine {
     private readonly scene: THREE.Scene,
     private readonly bus: EventBus<GameEventMap>,
   ) {
+    // Sujet vivant debout : les corps restent cinématiques et suivent une pose animée.
+    this.life = new AliveController((id, x, y, z, qx, qy, qz, qw) => {
+      const part = this.parts.get(id);
+      if (!part) return;
+      part.body.position.set(x, y, z);
+      part.body.quaternion.set(qx, qy, qz, qw);
+      part.body.aabbNeedsUpdate = true;
+    });
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
@@ -316,7 +341,59 @@ export class RagdollPhysicsEngine {
   }
 
   releaseRestraints(reason: 'impact' | 'grapple' | 'explosion'): void {
-    if (!this.restrained) return;
+    if (this.stance === 'down') {
+      for (const part of this.parts.values()) part.body.wakeUp();
+      return;
+    }
+    if (reason === 'impact' && this.alive) {
+      this.enterAliveMode();
+      return;
+    }
+    this.collapse(reason);
+  }
+
+  /** État de posture : contentions, debout réactif, ou ragdoll au sol. */
+  get stanceState(): 'restrained' | 'alive' | 'down' {
+    return this.stance;
+  }
+
+  /** Jauge d'équilibre : au-delà de 100, le sujet s'effondre. */
+  get staggerLevel(): number {
+    return this.stagger;
+  }
+
+  /** Le sujet sort des contentions mais reste debout : il réagit à la douleur. */
+  private enterAliveMode(): void {
+    if (this.stance !== 'restrained') return;
+    this.stance = 'alive';
+    this.restrained = false;
+    this.stagger = 0;
+    this.hurtSpec = null;
+    for (const part of this.parts.values()) {
+      const body = part.body;
+      body.velocity.setZero();
+      body.angularVelocity.setZero();
+      body.force.setZero();
+      body.torque.setZero();
+    }
+    this.life.reset();
+    this.captureAlivePositions();
+    this.bus.emit('subject:released', { reason: 'impact' });
+    this.bus.emit('audio:release', {});
+  }
+
+  /** Perte d'équilibre (ou grappin / mort) : le ragdoll dynamique prend le relais. */
+  private collapse(
+    reason: 'impact' | 'grapple' | 'explosion' | 'buckling',
+    push?: { dir: V3; impulse: number },
+  ): void {
+    if (this.stance === 'down') {
+      this.refreshClutchTargets(true);
+      return;
+    }
+    const wasRestrained = this.stance === 'restrained';
+    if (this.stance === 'alive') this.handoffToPhysics();
+    this.stance = 'down';
     this.restrained = false;
     for (const part of this.parts.values()) {
       const body = part.body;
@@ -325,8 +402,73 @@ export class RagdollPhysicsEngine {
       body.wakeUp();
       body.aabbNeedsUpdate = true;
     }
-    this.bus.emit('subject:released', { reason });
-    this.bus.emit('audio:release', {});
+    if (push && push.impulse > 0) {
+      const f = Math.min(push.impulse, 32) * 0.05;
+      for (const part of this.parts.values()) {
+        const body = part.body;
+        body.velocity.x += push.dir[0] * f;
+        body.velocity.y += push.dir[1] * f * 0.5;
+        body.velocity.z += push.dir[2] * f;
+      }
+    }
+    this.refreshClutchTargets(true);
+    if (wasRestrained) {
+      this.bus.emit('subject:released', { reason: reason === 'buckling' ? 'impact' : reason });
+      this.bus.emit('audio:release', {});
+    }
+  }
+
+  /** Mémorise la position des membres pour dériver leur vitesse au passage en ragdoll. */
+  private captureAlivePositions(): void {
+    for (const part of this.parts.values()) {
+      let prev = this.prevAlivePos.get(part.id);
+      if (!prev) {
+        prev = { x: 0, y: 0, z: 0 };
+        this.prevAlivePos.set(part.id, prev);
+      }
+      prev.x = part.body.position.x;
+      prev.y = part.body.position.y;
+      prev.z = part.body.position.z;
+    }
+  }
+
+  /** Transmet l'élan de la pose animée aux corps dynamiques (transition douce vers la chute). */
+  private handoffToPhysics(): void {
+    const dt = Math.max(0.008, this.aliveDt);
+    for (const part of this.parts.values()) {
+      const body = part.body;
+      const prev = this.prevAlivePos.get(part.id);
+      if (prev) {
+        body.velocity.set(
+          clamp((body.position.x - prev.x) / dt, -2.6, 2.6),
+          clamp((body.position.y - prev.y) / dt, -2.6, 2.6),
+          clamp((body.position.z - prev.z) / dt, -2.6, 2.6),
+        );
+      } else {
+        body.velocity.setZero();
+      }
+      body.angularVelocity.setZero();
+      body.force.setZero();
+      body.torque.setZero();
+      body.previousPosition.copy(body.position);
+      body.interpolatedPosition.copy(body.position);
+      body.previousQuaternion.copy(body.quaternion);
+      body.interpolatedQuaternion.copy(body.quaternion);
+    }
+  }
+
+  /** Cibles articulaires de protection quand le sujet vit au sol (mains sur la zone blessée). */
+  private refreshClutchTargets(force = false): void {
+    const active = this.stance === 'down' && this.alive && this.hurtSpec !== null;
+    const key = active && this.hurtSpec ? `${this.hurtSpec.kind}:${this.hurtSpec.side ?? ''}` : '';
+    if (!force && key === this.clutchKey) return;
+    this.clutchKey = key;
+    this.jointTargets.clear();
+    if (!active || !this.hurtSpec) return;
+    for (const [jointId, euler] of clutchTargetsFor(this.hurtSpec)) {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(euler[0], euler[1], euler[2], 'XYZ'));
+      this.jointTargets.set(jointId, [q.x, q.y, q.z, q.w]);
+    }
   }
 
   /** Avance la simulation (pas fixe 60 Hz, 3 sous-pas max). */
@@ -338,27 +480,55 @@ export class RagdollPhysicsEngine {
 
     if (simulationActive) {
       this.accumulator += Math.min(dt, 0.06);
-      // Pas fixe à 120 Hz : meilleure convergence des articulations sous charge.
       const h = 1 / 120;
-      let steps = 0;
-      while (this.accumulator >= h && steps < 6) {
-        this.fixedStep(h);
-        this.accumulator -= h;
-        steps++;
+      if (this.stance === 'alive') {
+        // Sujet debout et vivant : pas de ragdoll dynamique. On avance les constantes
+        // vitales puis l'animation de réaction (les corps restent cinématiques).
+        let steps = 0;
+        while (this.accumulator >= h && steps < 6) {
+          this.simElapsed += h;
+          this.updateVitals(h);
+          this.accumulator -= h;
+          steps++;
+        }
+        if (steps === 6) this.accumulator = 0;
+        if (this.stance === 'alive') this.updateAlive(dt);
+      } else {
+        // Pas fixe à 120 Hz : meilleure convergence des articulations sous charge.
+        let steps = 0;
+        while (this.accumulator >= h && steps < 6) {
+          this.fixedStep(h);
+          this.accumulator -= h;
+          steps++;
+        }
+        if (steps === 6) this.accumulator = 0;
       }
-      if (steps === 6) this.accumulator = 0;
     }
     this.syncVisuals();
   }
 
   private fixedStep(h: number): void {
     this.simElapsed += h;
-    if (!this.restrained) {
+    if (this.stance === 'down') {
       this.applyJointMotors();
       this.applyGrappleForce(h);
     }
     this.world.step(h);
     this.updateVitals(h);
+  }
+
+  /** Sujet vivant debout : jauge d'équilibre, syncope, puis pose de réaction animée. */
+  private updateAlive(dt: number): void {
+    const d = Math.max(0.001, Math.min(dt, 0.05));
+    this.aliveDt = d;
+    this.stagger = Math.max(0, this.stagger - d * 5.5);
+    // Syncope par perte de sang : les jambes lâchent et le corps s'effondre.
+    if (this.alive && this.bloodLiters / this.bloodMaxLiters < 0.5) {
+      this.collapse('buckling');
+      return;
+    }
+    this.captureAlivePositions();
+    this.life.update(d);
   }
 
   /** Réinitialise complètement le sujet (os, sang, plaies, articulations). */
@@ -376,8 +546,14 @@ export class RagdollPhysicsEngine {
     this.simElapsed = 0;
     this.grapple = null;
     this.restrained = true;
+    this.stance = 'restrained';
+    this.stagger = 0;
+    this.hurtSpec = null;
+    this.jointTargets.clear();
+    this.clutchKey = '';
     this.statusKey = 'stable';
     this.statusLabel = 'STABLE';
+    this.life.reset();
 
     for (const bone of this.bones.values()) {
       bone.hp = bone.def.maxHp;
@@ -583,14 +759,15 @@ export class RagdollPhysicsEngine {
     const outcome: DamageOutcome = { woundIds: [], wounds: [], boneStates: [], killed: false };
     if (!part) return outcome;
 
-    if (!this.restrained) {
-      part.body.wakeUp();
-    } else {
+    if (this.stance === 'restrained') {
       this.releaseRestraints('impact');
+    } else if (this.stance === 'down') {
+      part.body.wakeUp();
     }
 
-    // Impulsion physique localisée
-    const dir = new CANNON.Vec3(...normalize(req.worldDir));
+    // Impulsion physique localisée (ragdoll) ou bascule animée (sujet encore debout)
+    const dirV = normalize(req.worldDir);
+    const dir = new CANNON.Vec3(...dirV);
     if (req.impulse > 0) {
       const body = part.body;
       const worldPoint = new CANNON.Vec3();
@@ -599,9 +776,13 @@ export class RagdollPhysicsEngine {
       } else {
         body.pointToWorldFrame(new CANNON.Vec3(...req.localPoint), worldPoint);
       }
-      const rel = worldPoint.vsub(body.position);
-      const impulse = dir.scale(req.impulse, new CANNON.Vec3());
-      body.applyImpulse(impulse, rel);
+      if (this.stance === 'down') {
+        const rel = worldPoint.vsub(body.position);
+        const impulse = dir.scale(req.impulse, new CANNON.Vec3());
+        body.applyImpulse(impulse, rel);
+      } else {
+        this.life.addLurch(dirV, [worldPoint.x, worldPoint.y, worldPoint.z], req.impulse);
+      }
     }
 
     // 1. Os touché
@@ -715,8 +896,40 @@ export class RagdollPhysicsEngine {
     }
 
     this.pain = clamp(this.pain, 0, 190);
+    if (this.alive) this.registerReaction(req, outcome);
     outcome.killed = !this.alive;
     return outcome;
+  }
+
+  /** Réaction douloureuse : posture de protection, jauge d'équilibre et chute éventuelle. */
+  private registerReaction(req: DamageRequest, outcome: DamageOutcome): void {
+    const spec = reactionSpecFor(req.partId);
+    this.hurtSpec = spec;
+
+    if (this.stance !== 'alive') {
+      this.refreshClutchTargets();
+      return;
+    }
+
+    let added = req.tissueDamage * 0.55 + req.boneDamage * 0.45 + req.impulse * 0.9;
+    if (spec.kind === 'leg') added *= 1.25;
+    else if (spec.kind === 'head') added *= 1.12;
+    let buckle = false;
+    for (const b of outcome.boneStates) {
+      if (b.state === 'hairline') added += 8;
+      else if (b.state === 'fracture') added += 24;
+      else if (b.state === 'open') added += 44;
+      if ((b.state === 'fracture' || b.state === 'open') && COLLAPSE_BONES.has(b.boneId)) buckle = true;
+    }
+    this.stagger = Math.min(150, this.stagger + added);
+
+    if (buckle || this.stagger >= 100) {
+      // Choc trop violent ou os porteur qui lâche : chute en ragdoll.
+      this.collapse('buckling', { dir: normalize(req.worldDir), impulse: req.impulse });
+      return;
+    }
+    const hold = clamp(1.7 + added * 0.01, 1.8, 3.0);
+    this.life.react(spec, hold);
   }
 
   private resolvePrimaryBone(partId: PartId, localPoint: V3): string | null {
@@ -1055,6 +1268,8 @@ export class RagdollPhysicsEngine {
     this.statusLabel = 'DÉCÉDÉ';
     this.totalBleedRate = 0;
     for (const w of this.wounds) w.currentBleed = 0;
+    if (this.stance !== 'down') this.collapse('buckling');
+    this.refreshClutchTargets(true);
     this.bus.emit('subject:died', { cause });
     this.bus.emit('audio:death', {});
   }
@@ -1064,7 +1279,16 @@ export class RagdollPhysicsEngine {
   // ────────────────────────────────────────────────────────────────────────
 
   private jointTone(def: JointDef): number {
-    let tone = this.alive ? 1 : 0.24;
+    let tone: number;
+    if (!this.alive) {
+      tone = 0.24;
+    } else if (this.stance === 'down') {
+      // Vivant au sol : il perd de la force avec la douleur et la perte de sang.
+      const frac = this.bloodLiters / this.bloodMaxLiters;
+      tone = clamp(0.95 - this.pain * 0.0018 - (1 - frac) * 0.55, 0.42, 0.95);
+    } else {
+      tone = 1;
+    }
     for (const boneId of def.bones) {
       const bone = this.bones.get(boneId);
       if (!bone) continue;
@@ -1103,6 +1327,8 @@ export class RagdollPhysicsEngine {
       const qp: Quat = [parent.quaternion.x, parent.quaternion.y, parent.quaternion.z, parent.quaternion.w];
       const qc: Quat = [child.quaternion.x, child.quaternion.y, child.quaternion.z, child.quaternion.w];
       let qRel = qMul(qConj(qp), qc);
+      const target = this.jointTargets.get(def.id);
+      if (target) qRel = qMul(qConj(target), qRel);
       if (qRel[3] < 0) qRel = [-qRel[0], -qRel[1], -qRel[2], -qRel[3]];
       const sinHalf = Math.hypot(qRel[0], qRel[1], qRel[2]);
       const e: V3 = [0, 0, 0];
