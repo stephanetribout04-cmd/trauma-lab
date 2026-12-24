@@ -1,0 +1,276 @@
+:root {
+  --bg: #04070a;
+  --panel: rgba(8, 14, 19, 0.86);
+  --panel-solid: #0a1116;
+  --line: rgba(126, 168, 190, 0.18);
+  --line-strong: rgba(126, 168, 190, 0.34);
+  --text: #e9f1f4;
+  --muted: #8a9ca8;
+  --dim: #617682;
+  --accent: #ff5a2b;
+  --accent-2: #ffb066;
+  --cyan: #67e7ff;
+  --ok: #68ffc0;
+  --warn: #ffb24a;
+  --danger: #ff3448;
+  --blood: #b3111b;
+  --font-head: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, 'Courier New', monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #020405;
+  color: var(--text);
+  font-family: var(--font-head);
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #030609;
+  isolation: isolate;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  outline: none;
+}
+
+#hud-root {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+#gore-fx-root {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+}
+
+#weapon-ui-root {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+#menu-root {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+/* ── Écran de démarrage ─────────────────────────────────────────────────── */
+#boot-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(30, 58, 74, 0.38), transparent 58%),
+    #030608;
+  transition: opacity 0.6s ease, visibility 0.6s ease;
+}
+
+#boot-screen.is-done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.boot-mark {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 3.4rem;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #eff7fa;
+  text-shadow: 0 0 30px rgba(255, 90, 43, 0.35);
+}
+
+.boot-mark::first-letter {
+  color: var(--accent);
+}
+
+.boot-text {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.24em;
+  color: var(--muted);
+}
+
+.boot-bar {
+  width: 190px;
+  height: 2px;
+  background: rgba(140, 180, 200, 0.16);
+  overflow: hidden;
+}
+
+.boot-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--accent), #ffd0a8);
+  animation: bootLoad 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes bootLoad {
+  0% { width: 0; }
+  100% { width: 100%; }
+}
+
+.fatal-error {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  background: #05080b;
+}
+
+.fatal-error strong {
+  color: var(--danger);
+  font-size: 1.8rem;
+  letter-spacing: 0.08em;
+}
+
+.fatal-error p {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text);
+  max-width: 560px;
+}
+
+.fatal-error small {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--muted);
+}
+
+/* ── Animations partagées ───────────────────────────────────────────────── */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+@keyframes blinkRed {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.35; }
+}
+
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sheetIn {
+  from { opacity: 0; transform: translateY(34px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes sheen {
+  0%, 52% { left: -110px; }
+  86%, 100% { left: 125%; }
+}
+
+/* Barres de défilement discrètes */
+.modal-body::-webkit-scrollbar,
+.rail-scroll::-webkit-scrollbar,
+.wound-list::-webkit-scrollbar,
+.pause-card::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.modal-body::-webkit-scrollbar-thumb,
+.rail-scroll::-webkit-scrollbar-thumb,
+.wound-list::-webkit-scrollbar-thumb,
+.pause-card::-webkit-scrollbar-thumb {
+  background: rgba(103, 231, 255, 0.26);
+}
+
+.modal-body::-webkit-scrollbar-track,
+.rail-scroll::-webkit-scrollbar-track,
+.wound-list::-webkit-scrollbar-track,
+.pause-card::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}

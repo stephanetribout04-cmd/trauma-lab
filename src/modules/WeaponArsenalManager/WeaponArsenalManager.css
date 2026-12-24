@@ -1,0 +1,630 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   MODULE 5 — ARSENAL MANAGER
+   Rail latéral des armes, réticule, marqueur d'impact.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.weapon-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-head);
+}
+
+/* ── Réticule ───────────────────────────────────────────────────────────── */
+.weapon-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50px;
+  height: 50px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+}
+
+.weapon-reticle i {
+  position: absolute;
+  display: block;
+  background: rgba(238, 249, 253, 0.86);
+}
+
+.r-dot {
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(103, 231, 255, 0.8);
+}
+
+.r-t,
+.r-b {
+  left: 50%;
+  width: 1.5px;
+  height: 9px;
+  margin-left: -0.75px;
+}
+
+.r-l,
+.r-r {
+  top: 50%;
+  height: 1.5px;
+  width: 9px;
+  margin-top: -0.75px;
+}
+
+.r-t { top: 0; }
+.r-b { bottom: 0; }
+.r-l { left: 0; }
+.r-r { right: 0; }
+
+/* Le réticule s'adapte légèrement à l'arme équipée */
+.weapon-ui[data-weapon='pistol'] .weapon-reticle,
+.weapon-ui[data-weapon='shotgun'] .weapon-reticle {
+  width: 58px;
+  height: 58px;
+}
+
+.weapon-ui[data-weapon='pistol'] .weapon-reticle i,
+.weapon-ui[data-weapon='shotgun'] .weapon-reticle i {
+  background: rgba(255, 190, 130, 0.92);
+}
+
+.weapon-ui[data-weapon='pistol'] .r-dot,
+.weapon-ui[data-weapon='shotgun'] .r-dot {
+  box-shadow: 0 0 7px rgba(255, 90, 43, 0.85);
+}
+
+.weapon-ui[data-weapon='hand'] .weapon-reticle,
+.weapon-ui[data-weapon='baton'] .weapon-reticle,
+.weapon-ui[data-weapon='mace'] .weapon-reticle,
+.weapon-ui[data-weapon='knife'] .weapon-reticle,
+.weapon-ui[data-weapon='axe'] .weapon-reticle {
+  width: 34px;
+  height: 34px;
+}
+
+.weapon-ui[data-weapon='hand'] .r-t,
+.weapon-ui[data-weapon='hand'] .r-b,
+.weapon-ui[data-weapon='hand'] .r-l,
+.weapon-ui[data-weapon='hand'] .r-r {
+  opacity: 0.55;
+}
+
+.weapon-ui.scanner-on .weapon-reticle,
+.weapon-ui.scanner-on .weapon-hitmarker {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* ── Marqueur d'impact ──────────────────────────────────────────────────── */
+.weapon-hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  filter: drop-shadow(0 0 5px rgba(0, 0, 0, 0.8));
+}
+
+.weapon-hitmarker.is-show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.weapon-hitmarker i {
+  position: absolute;
+  left: -4.5px;
+  top: -1px;
+  width: 9px;
+  height: 2px;
+  background: #fff;
+}
+
+.weapon-hitmarker i:nth-child(1) { transform: rotate(45deg) translateX(9px); }
+.weapon-hitmarker i:nth-child(2) { transform: rotate(45deg) translateX(-9px); }
+.weapon-hitmarker i:nth-child(3) { transform: rotate(-45deg) translateX(9px); }
+.weapon-hitmarker i:nth-child(4) { transform: rotate(-45deg) translateX(-9px); }
+
+.weapon-hitmarker.is-kill i {
+  background: #ff4458;
+  box-shadow: 0 0 8px rgba(255, 52, 72, 0.8);
+}
+
+/* ── Rail de l'arsenal ──────────────────────────────────────────────────── */
+.weapon-rail {
+  position: absolute;
+  top: calc(64px + var(--safe-top));
+  right: calc(14px + var(--safe-right));
+  width: 218px;
+  max-height: calc(100% - 78px - var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  background: linear-gradient(170deg, rgba(9, 16, 22, 0.92), rgba(5, 10, 14, 0.86));
+  border: 1px solid var(--line);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(11px);
+  -webkit-backdrop-filter: blur(11px);
+  transition: width 0.24s ease, opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.weapon-rail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent), rgba(255, 90, 43, 0.1) 65%, transparent);
+  pointer-events: none;
+}
+
+.weapon-ui.scanner-on .weapon-rail {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.weapon-ui.scanner-on .weapon-rail * {
+  pointer-events: none !important;
+}
+
+.rail-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 10px 9px 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rail-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rail-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.49rem;
+  letter-spacing: 0.17em;
+  color: var(--accent-2);
+}
+
+.rail-title strong {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  color: #eff6f9;
+}
+
+.rail-count {
+  flex: none;
+  padding: 2px 5px;
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+  border: 1px solid rgba(103, 231, 255, 0.28);
+  background: rgba(103, 231, 255, 0.06);
+}
+
+.rail-toggle {
+  pointer-events: auto;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: #cfe0e8;
+  background: rgba(4, 8, 12, 0.55);
+  border: 1px solid var(--line);
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.rail-toggle:hover {
+  color: #fff;
+  border-color: rgba(255, 90, 43, 0.55);
+  background: rgba(255, 90, 43, 0.12);
+}
+
+.rail-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.24s ease;
+}
+
+.rail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 7px 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.weapon-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.weapon-group-label {
+  padding: 1px 4px 2px;
+  font-family: var(--font-mono);
+  font-size: 0.47rem;
+  letter-spacing: 0.16em;
+  color: var(--dim);
+}
+
+.weapon-item {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 5px 7px 5px 8px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.024);
+  border: 1px solid transparent;
+  transition: background 0.16s ease, border-color 0.16s ease;
+  touch-action: manipulation;
+}
+
+.weapon-item:hover {
+  background: rgba(103, 231, 255, 0.07);
+  border-color: rgba(103, 231, 255, 0.2);
+}
+
+.weapon-item.is-selected {
+  background: linear-gradient(90deg, rgba(255, 90, 43, 0.21), rgba(255, 90, 43, 0.03) 78%);
+  border-color: rgba(255, 90, 43, 0.4);
+}
+
+.weapon-item.is-selected::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+
+.w-icon {
+  flex: none;
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  color: #9fb4c0;
+  transition: color 0.16s ease;
+}
+
+.w-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.weapon-item.is-selected .w-icon {
+  color: #ff8a57;
+  filter: drop-shadow(0 0 6px rgba(255, 90, 43, 0.35));
+}
+
+.w-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.w-label b {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 0.93rem;
+  line-height: 1.05;
+  letter-spacing: 0.07em;
+  color: #dde9ee;
+  white-space: nowrap;
+}
+
+.w-label small {
+  font-family: var(--font-mono);
+  font-size: 0.46rem;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.weapon-item.is-selected .w-label b {
+  color: #fff;
+}
+
+.weapon-item.is-selected .w-label small {
+  color: #d8ab93;
+}
+
+.weapon-item kbd {
+  flex: none;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.weapon-item.is-selected kbd {
+  color: var(--accent-2);
+  border-color: rgba(255, 90, 43, 0.42);
+}
+
+.rail-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px 10px;
+  background: rgba(0, 0, 0, 0.2);
+  border-top: 1px solid var(--line);
+}
+
+.rail-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.49rem;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.pips {
+  display: flex;
+  gap: 3px;
+}
+
+.pips i {
+  width: 13px;
+  height: 4px;
+  background: rgba(120, 160, 180, 0.18);
+  transform: skewX(-20deg);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pips i.on {
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(255, 90, 43, 0.45);
+}
+
+/* Rail replié (par défaut sur mobile) */
+.weapon-rail.is-collapsed {
+  width: 52px;
+}
+
+.weapon-rail.is-collapsed .rail-title,
+.weapon-rail.is-collapsed .rail-scroll,
+.weapon-rail.is-collapsed .rail-foot {
+  display: none;
+}
+
+.weapon-rail.is-collapsed .rail-head {
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 5px 7px;
+  border-bottom: 0;
+}
+
+.weapon-rail.is-collapsed .rail-toggle {
+  order: 1;
+}
+
+.weapon-rail.is-collapsed .rail-count {
+  order: 2;
+}
+
+.weapon-rail.is-collapsed .rail-toggle svg {
+  transform: rotate(180deg);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   RESPONSIVE ARSENAL
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Tactile : pas d'indice clavier, cibles plus grandes */
+@media (pointer: coarse) {
+  .weapon-item kbd {
+    display: none;
+  }
+
+  .rail-toggle {
+    width: 36px;
+    height: 36px;
+  }
+
+  .weapon-rail.is-collapsed .rail-head {
+    padding: 8px 5px;
+  }
+
+  .weapon-item {
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 760px) {
+  .weapon-rail {
+    top: calc(62px + var(--safe-top));
+    right: calc(9px + var(--safe-right));
+    max-height: calc(100% - 74px - var(--safe-bottom));
+  }
+
+  .weapon-rail:not(.is-collapsed) {
+    width: 204px;
+  }
+
+  .weapon-item {
+    min-height: 44px;
+    padding: 5px 6px 5px 7px;
+  }
+
+  .w-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .w-label b {
+    font-size: 0.88rem;
+  }
+
+  .w-label small {
+    font-size: 0.43rem;
+  }
+
+  .rail-foot {
+    padding: 7px 10px 8px;
+    gap: 4px;
+  }
+
+  .rail-stat {
+    font-size: 0.46rem;
+  }
+
+  .pips i {
+    width: 12px;
+  }
+}
+
+/* Portrait : rail replié compact en haut à droite */
+@media (max-aspect-ratio: 4/5) {
+  .weapon-rail {
+    top: calc(60px + var(--safe-top));
+  }
+
+  .weapon-rail:not(.is-collapsed) {
+    width: 220px;
+  }
+
+  .weapon-item {
+    min-height: 48px;
+  }
+}
+
+/* Paysage mobile : très peu de hauteur */
+@media (max-height: 540px) and (min-aspect-ratio: 4/5) {
+  .weapon-rail {
+    top: calc(46px + var(--safe-top));
+    right: calc(8px + var(--safe-right));
+    width: 198px;
+    max-height: calc(100% - 54px - var(--safe-bottom));
+  }
+
+  .weapon-rail.is-collapsed {
+    width: 48px;
+  }
+
+  .rail-head {
+    padding: 7px 8px 6px 10px;
+  }
+
+  .weapon-item {
+    min-height: 42px;
+  }
+
+  .rail-title strong {
+    font-size: 0.92rem;
+  }
+
+  .rail-kicker {
+    display: none;
+  }
+
+  .rail-toggle {
+    width: 25px;
+    height: 25px;
+  }
+
+  .rail-scroll {
+    padding: 5px 6px 6px;
+    gap: 4px;
+  }
+
+  .weapon-group {
+    gap: 2px;
+  }
+
+  .weapon-group-label {
+    padding: 0 4px 1px;
+    font-size: 0.42rem;
+  }
+
+  .weapon-item {
+    min-height: 34px;
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  .w-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .w-label b {
+    font-size: 0.8rem;
+  }
+
+  .w-label small {
+    display: none;
+  }
+
+  .weapon-item kbd {
+    min-width: 15px;
+    height: 15px;
+    font-size: 0.48rem;
+  }
+
+  .rail-foot {
+    display: none;
+  }
+
+  .weapon-ui[data-weapon] .weapon-reticle,
+  .weapon-ui[data-weapon] .weapon-reticle {
+    width: 38px;
+    height: 38px;
+  }
+}
