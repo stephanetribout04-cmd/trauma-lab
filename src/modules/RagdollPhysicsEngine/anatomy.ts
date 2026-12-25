@@ -93,8 +93,8 @@ export const BONE_DEFS: BoneDef[] = [
 
   { id: 'femur_G', label: 'Fémur gauche', partId: 'thighL', focus: 'thighs', maxHp: 130, kind: 'femurL', basePos: [0, 0.008, 0], protrude: [0.092, -0.015, 0.03], openPoint: [0.076, -0.008, 0.028], openNormal: [0.86, -0.06, 0.5] },
   { id: 'femur_D', label: 'Fémur droit', partId: 'thighR', focus: 'thighs', maxHp: 130, kind: 'femurR', basePos: [0, 0.008, 0], protrude: [-0.092, -0.015, 0.03], openPoint: [-0.076, -0.008, 0.028], openNormal: [-0.86, -0.06, 0.5] },
-  { id: 'rotule_G', label: 'Rotule gauche', partId: 'shinL', focus: 'knees', maxHp: 55, kind: 'patella', basePos: [0, 0.202, 0.052], protrude: [0, 0.012, 0.034], openPoint: [0, 0.207, 0.068], openNormal: [0, 0.16, 0.98] },
-  { id: 'rotule_D', label: 'Rotule droite', partId: 'shinR', focus: 'knees', maxHp: 55, kind: 'patella', basePos: [0, 0.202, 0.052], protrude: [0, 0.012, 0.034], openPoint: [0, 0.207, 0.068], openNormal: [0, 0.16, 0.98] },
+  { id: 'rotule_G', label: 'Rotule gauche', partId: 'shinL', focus: 'knees', maxHp: 75, kind: 'patella', basePos: [0, 0.202, 0.052], protrude: [0, 0.012, 0.034], openPoint: [0, 0.207, 0.068], openNormal: [0, 0.16, 0.98] },
+  { id: 'rotule_D', label: 'Rotule droite', partId: 'shinR', focus: 'knees', maxHp: 75, kind: 'patella', basePos: [0, 0.202, 0.052], protrude: [0, 0.012, 0.034], openPoint: [0, 0.207, 0.068], openNormal: [0, 0.16, 0.98] },
   { id: 'tibia_G', label: 'Tibia gauche', partId: 'shinL', focus: 'shins', maxHp: 105, kind: 'tibiaL', basePos: [0, 0, -0.002], protrude: [0.074, -0.02, 0.022], openPoint: [0.056, -0.012, 0.026], openNormal: [0.86, -0.1, 0.49] },
   { id: 'tibia_D', label: 'Tibia droit', partId: 'shinR', focus: 'shins', maxHp: 105, kind: 'tibiaR', basePos: [0, 0, -0.002], protrude: [-0.074, -0.02, 0.022], openPoint: [-0.056, -0.012, 0.026], openNormal: [-0.86, -0.1, 0.49] },
   { id: 'pied_G', label: 'Pied gauche', partId: 'footL', focus: 'feet', maxHp: 48, kind: 'foot', basePos: [0, 0, 0], protrude: [0.045, 0.03, 0.06], openPoint: [0.04, 0.052, 0.07], openNormal: [0.55, 0.3, 0.78] },

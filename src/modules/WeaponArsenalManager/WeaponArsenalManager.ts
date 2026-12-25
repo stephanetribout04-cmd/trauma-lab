@@ -25,6 +25,7 @@ export interface ArsenalRagdollPort {
   stopGrapple(): void;
   getGrappleWorldPoint(out: THREE.Vector3): boolean;
   readonly isGrappling: boolean;
+  readonly stanceState: 'restrained' | 'alive' | 'down';
 }
 
 interface ViewConfig {
@@ -625,7 +626,12 @@ export class WeaponArsenalManager {
     this.actionT = 0;
     this.actionDuration = 0.3;
     this.bus.emit('grapple:started', { partLabel: PART_LABELS[hit.partId] });
-    this.bus.emit('hint:changed', { text: 'Glissez pour soulever et secouer · Relâchez pour projeter le membre' });
+    const standing = this.ragdoll.stanceState !== 'down';
+    this.bus.emit('hint:changed', {
+      text: standing
+        ? 'Tirez pour l’entraîner · Secouez fort pour le faire chuter'
+        : 'Glissez pour soulever et secouer · Relâchez pour projeter le membre',
+    });
   }
 
   private updateGrappleDrag(clientX: number, clientY: number): void {

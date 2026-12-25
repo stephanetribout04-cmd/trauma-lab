@@ -97,6 +97,12 @@ const normalize = (v: V3): V3 => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return l > 1e-6 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 1];
 };
+/** Côté du bras saisi par le grappin (0 si le membre saisi n'est pas un bras). */
+const armSideOf = (partId: PartId): 0 | 1 | -1 => {
+  if (partId === 'handL' || partId === 'forearmL' || partId === 'upperArmL') return 1;
+  if (partId === 'handR' || partId === 'forearmR' || partId === 'upperArmR') return -1;
+  return 0;
+};
 
 /**
  * Module 2 — RagdollPhysicsEngine
@@ -147,6 +153,7 @@ export class RagdollPhysicsEngine {
   private hurtSpec: ReactionSpec | null = null;
   private aliveDt = 1 / 60;
   private clutchKey = '';
+  private readonly alivePull = { x: 0, y: 0, z: 0 };
   private readonly jointTargets = new Map<string, Quat>();
   private readonly prevAlivePos = new Map<PartId, { x: number; y: number; z: number }>();
   private readonly life: AliveController;
@@ -345,8 +352,9 @@ export class RagdollPhysicsEngine {
       for (const part of this.parts.values()) part.body.wakeUp();
       return;
     }
-    if (reason === 'impact' && this.alive) {
-      this.enterAliveMode();
+    // Sujet vivant : un choc ou le grappin ne le couche pas. Il reste debout et réagit.
+    if (this.alive && reason !== 'explosion') {
+      this.enterAliveMode(reason === 'grapple' ? 'grapple' : 'impact');
       return;
     }
     this.collapse(reason);
@@ -363,12 +371,13 @@ export class RagdollPhysicsEngine {
   }
 
   /** Le sujet sort des contentions mais reste debout : il réagit à la douleur. */
-  private enterAliveMode(): void {
+  private enterAliveMode(reason: 'impact' | 'grapple' = 'impact'): void {
     if (this.stance !== 'restrained') return;
     this.stance = 'alive';
     this.restrained = false;
     this.stagger = 0;
     this.hurtSpec = null;
+    this.alivePull.x = 0; this.alivePull.y = 0; this.alivePull.z = 0;
     for (const part of this.parts.values()) {
       const body = part.body;
       body.velocity.setZero();
@@ -378,7 +387,7 @@ export class RagdollPhysicsEngine {
     }
     this.life.reset();
     this.captureAlivePositions();
-    this.bus.emit('subject:released', { reason: 'impact' });
+    this.bus.emit('subject:released', { reason });
     this.bus.emit('audio:release', {});
   }
 
@@ -393,6 +402,8 @@ export class RagdollPhysicsEngine {
     }
     const wasRestrained = this.stance === 'restrained';
     if (this.stance === 'alive') this.handoffToPhysics();
+    this.life.clearPull();
+    this.alivePull.x = 0; this.alivePull.y = 0; this.alivePull.z = 0;
     this.stance = 'down';
     this.restrained = false;
     for (const part of this.parts.values()) {
@@ -517,18 +528,60 @@ export class RagdollPhysicsEngine {
     this.updateVitals(h);
   }
 
-  /** Sujet vivant debout : jauge d'équilibre, syncope, puis pose de réaction animée. */
+  /** Sujet vivant debout : jauge d'équilibre, syncope, grappin, puis pose de réaction animée. */
   private updateAlive(dt: number): void {
     const d = Math.max(0.001, Math.min(dt, 0.05));
     this.aliveDt = d;
     this.stagger = Math.max(0, this.stagger - d * 5.5);
     // Syncope par perte de sang : les jambes lâchent et le corps s'effondre.
-    if (this.alive && this.bloodLiters / this.bloodMaxLiters < 0.5) {
+    if (this.alive && this.bloodLiters / this.bloodMaxLiters < 0.45) {
       this.collapse('buckling');
       return;
     }
     this.captureAlivePositions();
+    if (this.applyAliveGrapple(d)) return;
     this.life.update(d);
+  }
+
+  /**
+   * Grappin sur le sujet debout : il est tiré vers le pointeur et résiste.
+   * Tant que la traction reste dans ce qu'il peut encaisser, il tient debout.
+   * S'il est secoué au-delà, la jauge d'équilibre monte et il finit par chuter.
+   */
+  private applyAliveGrapple(d: number): boolean {
+    const g = this.grapple;
+    if (!g) {
+      this.life.clearPull();
+      this.alivePull.x = 0; this.alivePull.y = 0; this.alivePull.z = 0;
+      return false;
+    }
+    const part = this.parts.get(g.partId);
+    if (!part) return false;
+    const p = this.tmpV1;
+    part.body.pointToWorldFrame(g.localPoint, p);
+    const dx = g.target.x - p.x;
+    const dy = g.target.y - p.y;
+    const dz = g.target.z - p.z;
+    const dist = Math.hypot(dx, dy, dz);
+    // Le bassin suit le pointeur dans la limite de ce qu'il peut encaisser.
+    this.alivePull.x = clamp(this.alivePull.x + dx, -0.34, 0.34);
+    this.alivePull.y = clamp(this.alivePull.y + dy, -0.3, 0.14);
+    this.alivePull.z = clamp(this.alivePull.z + dz, -0.34, 0.34);
+    const armSide = armSideOf(g.partId);
+    this.life.setPull(
+      this.alivePull.x, this.alivePull.y, this.alivePull.z,
+      armSide, armSide !== 0 ? [g.target.x, g.target.y, g.target.z] : null,
+    );
+    // Au-delà de ce qu'il peut suivre, la traction le déséquilibre.
+    const excess = Math.max(0, dist - 0.06);
+    if (excess > 0) {
+      this.stagger = Math.min(150, this.stagger + Math.min(95, excess * 130) * d);
+      if (this.stagger >= 100) {
+        this.collapse('buckling');
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Réinitialise complètement le sujet (os, sang, plaies, articulations). */
@@ -549,6 +602,7 @@ export class RagdollPhysicsEngine {
     this.stance = 'restrained';
     this.stagger = 0;
     this.hurtSpec = null;
+    this.alivePull.x = 0; this.alivePull.y = 0; this.alivePull.z = 0;
     this.jointTargets.clear();
     this.clutchKey = '';
     this.statusKey = 'stable';
@@ -911,14 +965,16 @@ export class RagdollPhysicsEngine {
       return;
     }
 
-    let added = req.tissueDamage * 0.55 + req.boneDamage * 0.45 + req.impulse * 0.9;
+    // Chaque coup déséquilibre un peu : il faut plusieurs coups appuyés (ou un choc
+    // majeur : masse, fusil à bout portant) pour le faire chuter.
+    let added = req.tissueDamage * 0.3 + req.boneDamage * 0.22 + req.impulse * 0.55;
     if (spec.kind === 'leg') added *= 1.25;
-    else if (spec.kind === 'head') added *= 1.12;
+    else if (spec.kind === 'head') added *= 1.15;
     let buckle = false;
     for (const b of outcome.boneStates) {
-      if (b.state === 'hairline') added += 8;
-      else if (b.state === 'fracture') added += 24;
-      else if (b.state === 'open') added += 44;
+      if (b.state === 'hairline') added += 6;
+      else if (b.state === 'fracture') added += 16;
+      else if (b.state === 'open') added += 32;
       if ((b.state === 'fracture' || b.state === 'open') && COLLAPSE_BONES.has(b.boneId)) buckle = true;
     }
     this.stagger = Math.min(150, this.stagger + added);

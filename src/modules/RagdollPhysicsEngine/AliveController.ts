@@ -44,10 +44,13 @@ export function reactionSpecFor(partId: PartId): ReactionSpec {
   }
 }
 
-/** Os dont la fracture fermée (ou ouverte) fait perdre l'équilibre au sujet. */
+/**
+ * Os dont la fracture (fermée ou ouverte) fait perdre l'équilibre au sujet.
+ * Une fracture du genou ou du pied ne le couche pas : il boite et protège sa jambe.
+ */
 export const COLLAPSE_BONES = new Set<string>([
   'colonne_cervicale', 'colonne_thoracique', 'colonne_lombaire', 'bassin',
-  'femur_G', 'femur_D', 'rotule_G', 'rotule_D', 'tibia_G', 'tibia_D', 'pied_G', 'pied_D',
+  'femur_G', 'femur_D', 'tibia_G', 'tibia_D',
 ]);
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -348,6 +351,12 @@ export class AliveController {
   private readonly target = new Float32Array(N);
   private readonly velocity = new Float32Array(N);
   private readonly work = new Float32Array(N);
+  // Traction du grappin sur le sujet debout : bassin décalé, bras saisi tiré vers le pointeur.
+  private readonly pull: V3 = [0, 0, 0];
+  private readonly pullCur: V3 = [0, 0, 0];
+  private pullArm: 0 | 1 | -1 = 0;
+  private readonly handTarget = new THREE.Vector3();
+  private readonly handCur = new THREE.Vector3();
   private reaction: Float32Array | null = null;
   private hold = 0;
   private time = 0;
@@ -394,7 +403,30 @@ export class AliveController {
     this.velocity.fill(0);
     this.reaction = null;
     this.hold = 0;
+    this.pull[0] = 0; this.pull[1] = 0; this.pull[2] = 0;
+    this.pullCur[0] = 0; this.pullCur[1] = 0; this.pullCur[2] = 0;
+    this.pullArm = 0;
     this.applyPose(this.current);
+  }
+
+  /** Grappin : décale le bassin vers (x, y, z) et, si un bras est saisi, tire sa main vers `hand`. */
+  setPull(x: number, y: number, z: number, armSide: 0 | 1 | -1, hand: V3 | null): void {
+    this.pull[0] = x;
+    this.pull[1] = y;
+    this.pull[2] = z;
+    if (armSide !== 0 && hand) {
+      if (this.pullArm !== armSide) this.handCur.set(hand[0], hand[1], hand[2]);
+      this.handTarget.set(hand[0], hand[1], hand[2]);
+      this.pullArm = armSide;
+    } else {
+      this.pullArm = 0;
+    }
+  }
+
+  /** Relâche la traction : le sujet revient à sa posture sans à-coup. */
+  clearPull(): void {
+    this.pull[0] = 0; this.pull[1] = 0; this.pull[2] = 0;
+    this.pullArm = 0;
   }
 
   /** Déclenche une réaction douloureuse (pose tenue `holdSeconds` avant de retomber en garde). */
@@ -465,6 +497,13 @@ export class AliveController {
       }
     }
 
+    // Traction du grappin : le corps et le bras saisi suivent le pointeur avec un léger retard.
+    const follow = 1 - Math.exp(-18 * d);
+    this.pullCur[0] += (this.pull[0] - this.pullCur[0]) * follow;
+    this.pullCur[1] += (this.pull[1] - this.pullCur[1]) * follow;
+    this.pullCur[2] += (this.pull[2] - this.pullCur[2]) * follow;
+    if (this.pullArm !== 0) this.handCur.lerp(this.handTarget, 1 - Math.exp(-24 * d));
+
     // Respiration / petits mouvements de maintien
     const t = this.time;
     this.work.set(this.current);
@@ -482,12 +521,13 @@ export class AliveController {
 
   private applyPose(v: Float32Array): void {
     // Bassin (racine) — bornes de sécurité pour éviter les poses impossibles
-    const px = clamp(v[0], -0.36, 0.36);
-    const py = clamp(v[1], -0.5, 0.08);
-    const pz = clamp(v[2], -0.36, 0.36);
-    const rx = clamp(v[3], -0.6, 0.95);
+    const px = clamp(v[0] + this.pullCur[0], -0.44, 0.44);
+    const py = clamp(v[1] + this.pullCur[1], -0.5, 0.16);
+    const pz = clamp(v[2] + this.pullCur[2], -0.44, 0.44);
+    // Inclinaison naturelle du buste vers le point de traction.
+    const rx = clamp(v[3] + this.pullCur[2] * 1.1, -0.6, 0.95);
     const ry = clamp(v[4], -0.7, 0.7);
-    const rz = clamp(v[5], -0.7, 0.7);
+    const rz = clamp(v[5] - this.pullCur[0] * 1.2, -0.7, 0.7);
     const root = this.pos.get('pelvis')!;
     root.set(REST_POSES.pelvis[0] + px, REST_POSES.pelvis[1] + py, REST_POSES.pelvis[2] + pz);
     this.setEulerQuat(rx, ry, rz, this.quat.get('pelvis')!);
@@ -564,7 +604,8 @@ export class AliveController {
     const sq = this.quat.get(shoulderId)!;
     this.vS.copy(sp).add(this.vT.copy(jUpper.pivotA).applyQuaternion(sq));
 
-    this.vW.set(v[o], v[o + 1], v[o + 2]);
+    if (this.pullArm === side) this.vW.copy(this.handCur);
+    else this.vW.set(v[o], v[o + 1], v[o + 2]);
     this.vD.copy(this.vW).sub(this.vS);
     let dist = this.vD.length();
     if (dist < 1e-4) {

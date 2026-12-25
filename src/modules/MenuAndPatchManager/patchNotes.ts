@@ -21,19 +21,30 @@ export interface PatchNote {
   changes: string[];
 }
 
-export const CURRENT_VERSION = '1.3.0';
+export const CURRENT_VERSION = '1.4.0';
 
 export const PATCH_NOTES: PatchNote[] = [
+  {
+    version: '1.4.0',
+    date: '25 DÉC. 2026',
+    codename: 'SANG-FROID',
+    current: true,
+    changes: [
+      'Le grappin ne couche plus le sujet vivant : il est tiré, résiste et ne chute que si vous le secouez fort.',
+      'Chute moins facile : il faut plusieurs coups appuyés, une masse ou un fusil à bout portant pour le déséquilibrer.',
+      'Une fracture du genou ou du pied ne le fait plus tomber : il boite et se tient la jambe blessée.',
+      'Il ne s’évanouit plus qu’après une perte de sang plus importante (55 % du volume sanguin).',
+    ],
+  },
   {
     version: '1.3.0',
     date: '24 DÉC. 2026',
     codename: 'RÉACTION VIVANTE',
-    current: true,
     changes: [
       'Le sujet ne s’effondre plus au premier coup : il reste debout, se tient la zone blessée et vacille à chaque impact.',
       'Nouvelle jauge d’équilibre : il ne chute que lorsque les coups s’accumulent, qu’un os porteur casse ou qu’il perd trop de sang.',
       'Une fois au sol, un sujet encore vivant se recroqueville sur sa blessure ; la mort le relâche complètement.',
-      'Vérification de version réelle : le jeu lit la version en ligne et propose « METTRE À JOUR » dès qu’une nouvelle version est publiée.',
+      'Vérification de version réelle : le jeu lit la version en ligne et propose « METTRE À JOUR » dès qu’une nouvelle version est publiée.'
     ],
   },
   {
