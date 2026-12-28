@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import type { QualityLevel } from './contracts';
 import {
   canvasTexture,
-  createConcreteTexture,
+  createConcreteMaps,
   createHazardTexture,
   createLabelTexture,
   createGlowTexture,
   makeCanvas,
   mulberry32,
 } from './proceduralTextures';
+import { MOON_DIRECTION, createProceduralSky } from './proceduralSky';
+import { PlanarReflection, applyPlanarReflection } from './PlanarReflection';
 
 const ROOM = { halfX: 4.2, halfZ: 4.5, height: 3.6 };
 
@@ -23,43 +25,57 @@ export class LabEnvironment {
   private readonly clock = { t: 0 };
   private readonly flickerLight: THREE.PointLight;
   private readonly cyanNeonMat: THREE.MeshBasicMaterial;
+  private readonly moonLight: THREE.DirectionalLight;
+  private readonly volumetricMats: { mat: THREE.ShaderMaterial; high: number; mobile: number }[] = [];
+  readonly reflection: PlanarReflection;
+  private skyTexture: THREE.DataTexture | null = null;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
   private elapsed = 0;
 
   constructor(private readonly scene: THREE.Scene, quality: QualityLevel) {
-    scene.background = new THREE.Color(0x04070a);
-    scene.fog = new THREE.FogExp2(0x04070a, 0.028);
+    scene.fog = new THREE.FogExp2(0x05090e, 0.026);
     scene.add(this.root);
+    this.reflection = new PlanarReflection(1024, 1024);
 
-    const floorTex = createConcreteTexture({ base: '#1a2026', tiles: 4, seed: 42, repeat: [2, 2] });
-    const wallTex = createConcreteTexture({ base: '#141a20', tiles: 3, seed: 77, repeat: [2, 2] });
+    const floorMaps = createConcreteMaps({ base: '#1a2026', tiles: 4, seed: 42, repeat: [2, 2], wetness: 0.72, relief: 1.05 });
+    const wallMaps = createConcreteMaps({ base: '#141a20', tiles: 3, seed: 77, repeat: [2, 2], wetness: 0.22, relief: 0.9 });
     const hazardTex = createHazardTexture(6);
 
-    // ── SOL ────────────────────────────────────────────────────────────────
+    // ── SOL (couleur, relief, rugosité, occlusion + reflet planaire) ───────
     const floorMat = new THREE.MeshStandardMaterial({
-      map: floorTex,
-      roughness: 0.52,
-      metalness: 0.28,
-      envMapIntensity: 0.7,
+      map: floorMaps.map,
+      normalMap: floorMaps.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: floorMaps.roughnessMap,
+      roughness: 1.0,
+      aoMap: floorMaps.aoMap,
+      aoMapIntensity: 0.95,
+      metalness: 0.34,
+      envMapIntensity: 0.85,
     });
+    applyPlanarReflection(floorMat, this.reflection, { strength: 0.95 });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 9.2), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.root.add(floor);
+    this.reflection.hidden.push(floor);
 
     // Plateau circulaire de la baie 03
-    const discMat = new THREE.MeshStandardMaterial({ color: 0x121920, roughness: 0.36, metalness: 0.82 });
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x121920, roughness: 0.3, metalness: 0.86, envMapIntensity: 1.0 });
+    applyPlanarReflection(discMat, this.reflection, { strength: 1.1 });
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.22, 0.012, 72), discMat);
     disc.position.y = 0.006;
     disc.receiveShadow = true;
     this.root.add(disc);
+    this.reflection.hidden.push(disc);
 
-    const discInner = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.82, 0.84, 0.016, 64),
-      new THREE.MeshStandardMaterial({ color: 0x1d2831, roughness: 0.28, metalness: 0.9 }),
-    );
+    const discInnerMat = new THREE.MeshStandardMaterial({ color: 0x1d2831, roughness: 0.22, metalness: 0.92, envMapIntensity: 1.1 });
+    applyPlanarReflection(discInnerMat, this.reflection, { strength: 1.25 });
+    const discInner = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.84, 0.016, 64), discInnerMat);
     discInner.position.y = 0.008;
     discInner.receiveShadow = true;
     this.root.add(discInner);
+    this.reflection.hidden.push(discInner);
 
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xff6a2a, toneMapped: false });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.19, 0.012, 8, 120), ringMat);
@@ -117,7 +133,17 @@ export class LabEnvironment {
     this.root.add(hazardStrip);
 
     // ── MURS ───────────────────────────────────────────────────────────────
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.82, metalness: 0.12 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: wallMaps.map,
+      normalMap: wallMaps.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: wallMaps.roughnessMap,
+      roughness: 1.0,
+      aoMap: wallMaps.aoMap,
+      aoMapIntensity: 0.9,
+      metalness: 0.16,
+      envMapIntensity: 0.6,
+    });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x0e1419, roughness: 0.45, metalness: 0.7 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x232d36, roughness: 0.38, metalness: 0.85 });
     const darkSteel = new THREE.MeshStandardMaterial({ color: 0x12181e, roughness: 0.45, metalness: 0.8 });
@@ -143,7 +169,37 @@ export class LabEnvironment {
     addBox(8.7, ROOM.height + 0.2, 0.18, wallMat, 0, ROOM.height / 2, ROOM.halfZ + 0.09);
     addBox(0.18, ROOM.height + 0.2, 9.2, wallMat, -ROOM.halfX - 0.09, ROOM.height / 2, 0);
     addBox(0.18, ROOM.height + 0.2, 9.2, wallMat, ROOM.halfX + 0.09, ROOM.height / 2, 0);
-    addBox(8.8, 0.18, 9.3, new THREE.MeshStandardMaterial({ color: 0x0a0f13, roughness: 0.85, metalness: 0.2 }), 0, ROOM.height + 0.09, 0);
+    // Plafond percé d'une verrière centrale (ouverture 4,4 × 3,4 m) vers le ciel HDRI
+    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x0a0f13, roughness: 0.85, metalness: 0.2 });
+    addBox(2.2, 0.18, 9.3, ceilMat, -3.3, ROOM.height + 0.09, 0);
+    addBox(2.2, 0.18, 9.3, ceilMat, 3.3, ROOM.height + 0.09, 0);
+    addBox(4.4, 0.18, 2.95, ceilMat, 0, ROOM.height + 0.09, 3.175);
+    addBox(4.4, 0.18, 2.95, ceilMat, 0, ROOM.height + 0.09, -3.175);
+    // Cadre et traverses de la verrière
+    addBox(4.72, 0.24, 0.16, steelMat, 0, ROOM.height + 0.02, -1.74);
+    addBox(4.72, 0.24, 0.16, steelMat, 0, ROOM.height + 0.02, 1.74);
+    addBox(0.16, 0.24, 3.6, steelMat, -2.24, ROOM.height + 0.02, 0);
+    addBox(0.16, 0.24, 3.6, steelMat, 2.24, ROOM.height + 0.02, 0);
+    for (const x of [-1.1, 0, 1.1]) addBox(0.08, 0.16, 3.44, darkSteel, x, ROOM.height + 0.07, 0);
+    for (const z of [-0.85, 0.85]) addBox(4.44, 0.1, 0.07, darkSteel, 0, ROOM.height + 0.1, z);
+    // Vitrage translucide (verre épais légèrement dépoli) : laisse voir le ciel et la lune
+    const skyGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd6e9ff,
+      roughness: 0.16,
+      metalness: 0,
+      transmission: 0.95,
+      thickness: 0.04,
+      ior: 1.45,
+      envMapIntensity: 1.3,
+      specularIntensity: 1.0,
+      side: THREE.DoubleSide,
+    });
+    const skyGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.44, 3.44), skyGlassMat);
+    skyGlass.rotation.x = -Math.PI / 2;
+    skyGlass.position.set(0, ROOM.height + 0.13, 0);
+    skyGlass.castShadow = false;
+    skyGlass.receiveShadow = false;
+    this.root.add(skyGlass);
 
     // Soubassement métallique + liseré de danger sur les quatre murs
     const bandY = 0.62;
@@ -298,12 +354,47 @@ export class LabEnvironment {
         this.root.add(wheel);
       }
     }
-    // Sphère lumineuse de perfusion
-    const drip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.17, 10), new THREE.MeshBasicMaterial({ color: 0x8cf1ff, transparent: true, opacity: 0.42, toneMapped: false }));
+    // Verre translucide : poche de perfusion et fioles de médicaments (transmission physique)
+    const glassMat = (attenuation: number, roughness = 0.05) =>
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness,
+        metalness: 0,
+        transmission: 0.96,
+        thickness: 0.07,
+        ior: 1.5,
+        attenuationColor: new THREE.Color(attenuation),
+        attenuationDistance: 0.14,
+        envMapIntensity: 1.3,
+        specularIntensity: 1.0,
+      });
+    const drip = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.12, 6, 20), glassMat(0x62d2ff, 0.06));
     drip.position.set(-3.84, 1.45, -1.9);
     this.root.add(drip);
+    const dripCap = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.024, 0.05, 12), steelMat);
+    dripCap.position.set(-3.84, 1.575, -1.9);
+    this.root.add(dripCap);
     addBox(0.02, 0.56, 0.02, steelMat, -3.84, 1.76, -2.02);
     addBox(0.02, 0.02, 0.3, steelMat, -3.84, 2.03, -1.92);
+
+    // Fioles en verre coloré sur le plateau du chariot et la console
+    const vialDefs: [number, number, number, number, number][] = [
+      [-4.02, -2.1, 0.022, 0.12, 0xe0a13a],
+      [-3.9, -2.13, 0.019, 0.1, 0x63d68f],
+      [-3.79, -2.08, 0.021, 0.13, 0x58c8ff],
+      [-3.72, -2.15, 0.017, 0.09, 0xff7b54],
+      [1.72, -3.98, 0.024, 0.14, 0x63d68f],
+      [1.81, -4.04, 0.02, 0.11, 0xe0a13a],
+    ];
+    for (const [x, z, r, h, tint] of vialDefs) {
+      const baseY = x < 0 ? 0.96 : 1.075;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), glassMat(tint, 0.04));
+      body.position.set(x, baseY + h / 2, z);
+      this.root.add(body);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.72, 0.022, 12), steelMat);
+      cap.position.set(x, baseY + h + 0.011, z);
+      this.root.add(cap);
+    }
 
     // Casiers / bonbonnes à droite
     addBox(0.6, 1.85, 1.5, trimMat, 3.9, 0.925, 0.65, { cast: true });
@@ -372,8 +463,32 @@ export class LabEnvironment {
     addBox(0.5, 0.05, 0.08, steelMat, 0.2, 3.57, 0.15);
     this.root.add(lamp);
 
+    // ── LUMIÈRE VOLUMÉTRIQUE (faisceaux chargés de poussière, bruit procédural animé) ──
+    this.addVolumetricCone({
+      apex: new THREE.Vector3(0.05, 2.98, 0.2),
+      direction: new THREE.Vector3(0.02, -1, 0.03),
+      height: 2.72,
+      radiusTop: 0.3,
+      radiusBottom: 1.3,
+      color: 0xd4ecff,
+      intensity: [0.26, 0.17],
+      focus: 1.0,
+      noiseScale: 1.9,
+    });
+    this.addVolumetricCone({
+      apex: new THREE.Vector3(-0.9, 3.7, -0.5),
+      direction: new THREE.Vector3(-MOON_DIRECTION.x, -MOON_DIRECTION.y, -MOON_DIRECTION.z),
+      height: 5.9,
+      radiusTop: 0.45,
+      radiusBottom: 1.35,
+      color: 0x8fb4ff,
+      intensity: [0.075, 0.05],
+      focus: 0.0,
+      noiseScale: 0.9,
+    });
+
     // ── LUMIÈRES ──────────────────────────────────────────────────────────
-    const hemi = new THREE.HemisphereLight(0x45627a, 0x05070a, 0.74);
+    const hemi = new THREE.HemisphereLight(0x3f5c78, 0x05070a, 0.5);
     scene.add(hemi);
 
     this.lampTarget = new THREE.Object3D();
@@ -387,10 +502,30 @@ export class LabEnvironment {
     this.mainLight.shadow.mapSize.set(2048, 2048);
     this.mainLight.shadow.camera.near = 0.5;
     this.mainLight.shadow.camera.far = 8;
-    this.mainLight.shadow.bias = -0.0008;
-    this.mainLight.shadow.normalBias = 0.025;
-    this.mainLight.shadow.radius = 3;
+    this.mainLight.shadow.bias = -0.0006;
+    this.mainLight.shadow.normalBias = 0.03;
+    this.mainLight.shadow.radius = 4.5;
+    this.mainLight.shadow.blurSamples = 16;
     scene.add(this.mainLight);
+
+    // Clair de lune traversant la verrière (ombres douces VSM)
+    this.moonLight = new THREE.DirectionalLight(0xa6c4ff, 0.85);
+    this.moonLight.position.copy(MOON_DIRECTION).multiplyScalar(12);
+    this.moonLight.target.position.set(0.2, 0.6, 0.3);
+    this.moonLight.castShadow = true;
+    this.moonLight.shadow.mapSize.set(1024, 1024);
+    this.moonLight.shadow.camera.near = 1;
+    this.moonLight.shadow.camera.far = 26;
+    this.moonLight.shadow.camera.left = -5.2;
+    this.moonLight.shadow.camera.right = 5.2;
+    this.moonLight.shadow.camera.top = 5.2;
+    this.moonLight.shadow.camera.bottom = -5.2;
+    this.moonLight.shadow.bias = -0.0007;
+    this.moonLight.shadow.normalBias = 0.04;
+    this.moonLight.shadow.radius = 6.5;
+    this.moonLight.shadow.blurSamples = 16;
+    scene.add(this.moonLight);
+    scene.add(this.moonLight.target);
 
     // Contre-jour orange (rim light)
     const rim = new THREE.SpotLight(0xff7c3c, 52, 9, 0.75, 0.8, 1.7);
@@ -460,6 +595,118 @@ export class LabEnvironment {
     void this.clock;
   }
 
+  /** Ciel HDRI procédural : fond visible à travers la verrière + environnement PBR (PMREM). */
+  initSky(renderer: THREE.WebGLRenderer): void {
+    const sky = createProceduralSky();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromEquirectangular(sky);
+    pmrem.dispose();
+    this.skyTexture = sky;
+    this.envTarget = env;
+    this.scene.background = sky;
+    this.scene.backgroundIntensity = 0.85;
+    this.scene.backgroundBlurriness = 0.0;
+    this.scene.environment = env.texture;
+    this.scene.environmentIntensity = 0.68;
+  }
+
+  /** Faisceau lumineux volumétrique : cône additif avec bruit 3D animé et atténuation radiale. */
+  private addVolumetricCone(opts: {
+    apex: THREE.Vector3;
+    direction: THREE.Vector3;
+    height: number;
+    radiusTop: number;
+    radiusBottom: number;
+    color: number;
+    intensity: [number, number];
+    focus: number;
+    noiseScale: number;
+  }): void {
+    const dir = opts.direction.clone().normalize();
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(opts.color) },
+        uIntensity: { value: opts.intensity[0] },
+        uFocus: { value: opts.focus },
+        uNoiseScale: { value: opts.noiseScale },
+        uHalfHeight: { value: opts.height * 0.5 },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uHalfHeight;
+        varying vec3 vWorldPos;
+        varying vec3 vNormalW;
+        varying float vAlong;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          vAlong = clamp(position.y / uHalfHeight * 0.5 + 0.5, 0.0, 1.0);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uIntensity;
+        uniform float uFocus;
+        uniform float uNoiseScale;
+        varying vec3 vWorldPos;
+        varying vec3 vNormalW;
+        varying float vAlong;
+
+        float vh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float vn(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float n000 = vh(i);
+          float n100 = vh(i + vec3(1.0, 0.0, 0.0));
+          float n010 = vh(i + vec3(0.0, 1.0, 0.0));
+          float n110 = vh(i + vec3(1.0, 1.0, 0.0));
+          float n001 = vh(i + vec3(0.0, 0.0, 1.0));
+          float n101 = vh(i + vec3(1.0, 0.0, 1.0));
+          float n011 = vh(i + vec3(0.0, 1.0, 1.0));
+          float n111 = vh(i + vec3(1.0, 1.0, 1.0));
+          return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+                     mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+        }
+        float fbm3(vec3 p) {
+          float s = 0.0;
+          float a = 0.55;
+          for (int i = 0; i < 3; i++) { s += vn(p) * a; p = p * 2.03 + vec3(7.1, 3.7, 5.3); a *= 0.5; }
+          return s;
+        }
+        void main() {
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float facing = abs(dot(normalize(vNormalW), V));
+          float edge = pow(facing, 1.7);
+          float along = smoothstep(0.0, 0.2, vAlong) * smoothstep(1.0, 0.82, vAlong);
+          float fall = mix(along, pow(vAlong, 1.35) * smoothstep(0.0, 0.2, vAlong), uFocus);
+          vec3 np = vec3(vWorldPos.xz * uNoiseScale, vWorldPos.y * uNoiseScale * 0.75 - uTime * 0.11);
+          float n = fbm3(np);
+          float rays = 0.72 + 0.28 * vn(vec3(atan(vWorldPos.z - 0.2, vWorldPos.x) * 3.2, vWorldPos.y * 0.6 + uTime * 0.05, 1.7));
+          float alpha = uIntensity * edge * fall * rays * (0.5 + 0.75 * n);
+          if (alpha < 0.002) discard;
+          gl_FragColor = vec4(uColor * (0.8 + 0.3 * n), clamp(alpha, 0.0, 0.55));
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(opts.radiusTop, opts.radiusBottom, opts.height, 56, 10, true), mat);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+    mesh.position.copy(opts.apex).addScaledVector(dir, opts.height * 0.5);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    this.root.add(mesh);
+    this.volumetricMats.push({ mat, high: opts.intensity[0], mobile: opts.intensity[1] });
+  }
+
   setQuality(quality: QualityLevel): void {
     const size = quality === 'high' ? 2048 : 1024;
     if (this.mainLight.shadow.mapSize.x !== size) {
@@ -467,6 +714,17 @@ export class LabEnvironment {
       this.mainLight.shadow.map?.dispose();
       this.mainLight.shadow.map = null as unknown as THREE.WebGLRenderTarget;
     }
+    this.mainLight.shadow.radius = quality === 'high' ? 4.5 : 3.2;
+    this.mainLight.shadow.blurSamples = quality === 'high' ? 16 : 8;
+    const moonSize = quality === 'high' ? 1024 : 512;
+    if (this.moonLight.shadow.mapSize.x !== moonSize) {
+      this.moonLight.shadow.mapSize.set(moonSize, moonSize);
+      this.moonLight.shadow.map?.dispose();
+      this.moonLight.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    }
+    this.moonLight.shadow.radius = quality === 'high' ? 6.5 : 4.5;
+    this.moonLight.shadow.blurSamples = quality === 'high' ? 16 : 8;
+    for (const v of this.volumetricMats) v.mat.uniforms.uIntensity.value = quality === 'high' ? v.high : v.mobile;
     const dustAttr = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute;
     const count = quality === 'high' ? this.dustBase.length / 3 : Math.floor(this.dustBase.length / 3 / 2);
     this.dust.geometry.setDrawRange(0, count);
@@ -479,6 +737,7 @@ export class LabEnvironment {
     const flick = 0.86 + 0.1 * Math.sin(this.elapsed * 7.3) + (Math.sin(this.elapsed * 31.7) > 0.94 ? -0.35 : 0);
     this.flickerLight.intensity = 15 * Math.max(0.35, flick);
     this.cyanNeonMat.color.setRGB(0.5 * flick + 0.08, 0.86 * flick + 0.06, 1.0);
+    for (const v of this.volumetricMats) v.mat.uniforms.uTime.value = this.elapsed;
 
     // Dérive des particules de poussière
     const pos = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -491,5 +750,11 @@ export class LabEnvironment {
       arr[i * 3 + 2] = this.dustBase[i * 3 + 2] + Math.cos(t * 0.13 + s * 0.6) * 0.25;
     }
     pos.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.skyTexture?.dispose();
+    this.envTarget?.dispose();
+    this.reflection.target.dispose();
   }
 }

@@ -22,11 +22,54 @@ export function createBodyMaterials(): BodyMaterials {
     map: tex.map,
     roughnessMap: tex.roughnessMap,
     normalMap: tex.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 0.6,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 0.62,
     metalness: 0.02,
     color: 0xf2e4d8,
   });
+  // Translucidité de la peau : rétro-diffusion chaude sur les bords et les zones peu éclairées
+  skin.onBeforeCompile = (shader) => {
+    shader.uniforms.uSssColor = { value: new THREE.Color(0.92, 0.3, 0.18) };
+    shader.uniforms.uSssStrength = { value: 0.16 };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying vec3 vSssN;
+        varying vec3 vSssV;`,
+      )
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+        vec4 sssWorld = modelMatrix * vec4(transformed, 1.0);
+        vSssN = normalize(mat3(modelMatrix) * objectNormal);
+        vSssV = cameraPosition - sssWorld.xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform vec3 uSssColor;
+        uniform float uSssStrength;
+        varying vec3 vSssN;
+        varying vec3 vSssV;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `{
+          vec3 sN = normalize(vSssN);
+          vec3 sV = normalize(vSssV);
+          float ndv = clamp(dot(sN, sV), 0.0, 1.0);
+          float rim = pow(1.0 - ndv, 2.3);
+          // Lumière transmise à contre-jour (lampe chirurgicale au-dessus / derrière)
+          float back = pow(clamp(dot(sV, -normalize(sN + vec3(0.0, 0.85, 0.0))), 0.0, 1.0), 2.0);
+          vec3 sss = uSssColor * uSssStrength * (rim * 0.85 + back * 0.55 + 0.06) * (0.5 + 0.5 * diffuseColor.rgb);
+          outgoingLight += sss;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  skin.customProgramCacheKey = () => 'trauma-skin-sss';
   const joint = new THREE.MeshStandardMaterial({ color: 0x0e151a, roughness: 0.5, metalness: 0.55 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x05080b, roughness: 0.35, metalness: 0.2 });
   const sensor = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.16, metalness: 0.5 });

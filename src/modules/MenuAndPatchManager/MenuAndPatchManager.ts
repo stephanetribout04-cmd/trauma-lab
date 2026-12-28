@@ -360,18 +360,18 @@ export class MenuAndPatchManager {
               <div class="setting-head">
                 <div>
                   <h3>QUALITÉ GRAPHIQUE</h3>
-                  <p>Résolution, ombres, bloom et poussière en suspension.</p>
+                  <p>Occlusion ambiante, reflets du sol, ombres douces, brouillard lumineux et étalonnage cinéma.</p>
                 </div>
               </div>
               <div class="quality-toggle" role="group" aria-label="Qualité graphique">
                 <button type="button" class="quality-option" data-quality="mobile" aria-pressed="false">
                   <span class="q-ico" aria-hidden="true">▣</span>
-                  <span class="q-txt"><b>MOBILE</b><small>Résolution réduite · ombres 1K · bloom léger</small></span>
+                  <span class="q-txt"><b>MOBILE</b><small>Résolution réduite · AO léger · reflets 512 · ombres 1K</small></span>
                   <em>OPTIMISÉ</em>
                 </button>
                 <button type="button" class="quality-option" data-quality="high" aria-pressed="false">
                   <span class="q-ico" aria-hidden="true">✦</span>
-                  <span class="q-txt"><b>ÉLEVÉE</b><small>Ombres 2K · bloom renforcé · sang dense</small></span>
+                  <span class="q-txt"><b>ÉLEVÉE</b><small>Ombres douces 2K · AO · reflets planaires · grain cinéma</small></span>
                   <em>MAX</em>
                 </button>
               </div>

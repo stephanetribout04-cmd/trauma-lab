@@ -64,6 +64,9 @@ export class Game {
     this.pipeline = new RenderPipeline(this.canvas, this.scene, this.camera);
     this.cameraRig = new CameraRig(this.camera);
     this.env = new LabEnvironment(this.scene, initial.quality);
+    // Ciel HDRI procédural (fond + environnement PBR) puis miroir du sol branché sur le pipeline
+    this.env.initSky(this.pipeline.renderer);
+    this.pipeline.setReflection(this.env.reflection);
 
     // Modules 2 → 5
     this.ragdoll = new RagdollPhysicsEngine(this.scene, this.bus);
@@ -267,7 +270,7 @@ export class Game {
 
   private tick(dt: number): void {
     if (this.state === 'paused') {
-      this.pipeline.render();
+      this.pipeline.render(0);
       return;
     }
     if (this.state === 'menu') {
@@ -275,7 +278,7 @@ export class Game {
       this.env.update(dt);
       this.ragdoll.update(dt, false);
       this.gore.update(dt, false);
-      this.pipeline.render();
+      this.pipeline.render(dt);
       return;
     }
 
@@ -287,7 +290,7 @@ export class Game {
     this.weapons.update(dt);
     this.hud.update(dt);
     this.env.update(dt);
-    this.pipeline.render();
+    this.pipeline.render(dt);
   }
 
   // Accès de diagnostic (tests automatisés / console)
@@ -303,6 +306,7 @@ export class Game {
       vitals: this.ragdoll.getVitals(),
       bones: this.ragdoll.getBones().filter((b) => b.state !== 'intact').length,
       injuries: this.ragdoll.getInjuryList().length,
+      render: this.pipeline.getDebugState(),
     };
   }
 

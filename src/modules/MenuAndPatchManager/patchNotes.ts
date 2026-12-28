@@ -21,14 +21,27 @@ export interface PatchNote {
   changes: string[];
 }
 
-export const CURRENT_VERSION = '1.4.0';
+export const CURRENT_VERSION = '1.5.0';
 
 export const PATCH_NOTES: PatchNote[] = [
+  {
+    version: '1.5.0',
+    date: '28 DÉC. 2026',
+    codename: 'BLOC CINÉ',
+    current: true,
+    changes: [
+      'Nouveau rendu cinéma : occlusion ambiante dans les creux, ombres douces et étalonnage des couleurs avec grain film.',
+      'Le sol et le plateau de la baie 03 deviennent réfléchissants : reflet planaire du sujet, des néons et du bloc, avec flaques et flou par rugosité.',
+      'Ciel HDRI procédural d’orage visible par une verrière ouverte dans le plafond : lune, nuages, éclairs lointains et clair de lune.',
+      'Textures de béton enrichies par bruit procédural : carte de relief, rugosité et occlusion ambiante générées sur le sol et les murs.',
+      'Translucidité : poche de perfusion, fioles en verre coloré et peau du sujet avec rétro-diffusion lumineuse.',
+      'Lumière volumétrique : faisceaux poussiéreux sous la lampe chirurgicale et rayon de lune traversant la verrière.',
+    ],
+  },
   {
     version: '1.4.0',
     date: '25 DÉC. 2026',
     codename: 'SANG-FROID',
-    current: true,
     changes: [
       'Le grappin ne couche plus le sujet vivant : il est tiré, résiste et ne chute que si vous le secouez fort.',
       'Chute moins facile : il faut plusieurs coups appuyés, une masse ou un fusil à bout portant pour le déséquilibrer.',
